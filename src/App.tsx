@@ -18,10 +18,13 @@ import {
   Skull,
   Trophy,
   Users,
+  Volume2,
+  VolumeX,
   X,
   Zap,
 } from "lucide-react";
 import { configured } from "./supabase";
+import { playSound, toggleSound } from "./sound";
 import {
   accuracy,
   COLORS,
@@ -208,11 +211,12 @@ const STRINGS = {
     codeError: "Enter a 6-character room code.",
   },
 };
+const defaultNickname = `Jugador ${Math.floor(10 + Math.random() * 90)}`;
 function readNickname() {
   try {
-    return localStorage.getItem("mancha:nickname") || "";
+    return localStorage.getItem("mancha:nickname") || defaultNickname;
   } catch {
-    return "";
+    return defaultNickname;
   }
 }
 function useNow() {
@@ -228,6 +232,15 @@ export default function App() {
   const [language, setLanguage] = useState<Language>("es"),
     [room, setRoom] = useState<GameRoom | null>(null),
     [how, setHow] = useState(false);
+  const [sound, setSound] = useState(false);
+  useEffect(() => {
+    if (!how) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setHow(false);
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [how]);
   const t = STRINGS[language];
   useEffect(() => {
     document.documentElement.lang = language;
@@ -287,6 +300,25 @@ export default function App() {
           </span>
         </a>
         <nav>
+          <button
+            className="icon-button sound-toggle"
+            aria-label={
+              language === "es"
+                ? sound
+                  ? "Desactivar sonido"
+                  : "Activar sonido"
+                : sound
+                  ? "Mute sound"
+                  : "Enable sound"
+            }
+            aria-pressed={sound}
+            onClick={() => {
+              setSound(toggleSound());
+              playSound("key");
+            }}
+          >
+            {sound ? <Volume2 size={16} /> : <VolumeX size={16} />}
+          </button>
           <button className="text-button how-link" onClick={() => setHow(true)}>
             <Keyboard size={16} />
             {t.how}
@@ -912,7 +944,7 @@ function Lobby({
   );
 }
 function useTyping(room: GameRoom, race: Race, view: RoomView) {
-  const data = useRef({ chars: 0, keystrokes: 0, wrongAt: 0 }),
+  const data = useRef({ chars: 0, keystrokes: 0, wrongAt: 0, wordAt: 0 }),
     [typed, setTyped] = useState(data.current),
     [focused, setFocused] = useState(document.hasFocus()),
     mobile = useRef<HTMLInputElement>(null),
@@ -936,12 +968,15 @@ function useTyping(room: GameRoom, race: Race, view: RoomView) {
         chars: data.current.chars + (ok ? 1 : 0),
         keystrokes: data.current.keystrokes + 1,
         wrongAt: ok ? data.current.wrongAt : Date.now(),
+        wordAt: ok && key === " " ? Date.now() : data.current.wordAt,
       };
+      playSound(ok ? "key" : "error");
       setTyped(data.current);
       if (data.current.chars === target.length)
         room.progress(data.current.chars, data.current.keystrokes);
     }
     function key(e: KeyboardEvent) {
+      if (document.querySelector('[role="dialog"]')) return;
       if (
         e.key.length !== 1 ||
         e.ctrlKey ||
@@ -1024,6 +1059,17 @@ function RaceScreen({
     },
     rage = race.warningUntil > now && race.fury > 0,
     wrong = Date.now() - typed.wrongAt < 280;
+  useEffect(() => {
+    if (countdown >= 0 && countdown <= 3)
+      playSound(countdown > 0 ? "countdown" : "go");
+  }, [countdown]);
+  useEffect(() => {
+    if (me.status !== "running")
+      playSound(me.status === "escaped" ? "escape" : "caught");
+  }, [me.status]);
+  useEffect(() => {
+    if (rage) playSound("rage");
+  }, [rage]);
   return (
     <>
       <div className="race-heading">
@@ -1046,7 +1092,7 @@ function RaceScreen({
         </div>
       </div>
       <section
-        className={`arena ${rage ? "enraged" : ""}`}
+        className={`arena fury-${race.fury} ${rage ? "enraged" : ""} ${me.status === "running" && race.monster > local.chars / total - 0.07 && elapsed > 5000 ? "danger-close" : ""}`}
         data-testid="arena"
         aria-label={t.race}
       >
@@ -1062,6 +1108,7 @@ function RaceScreen({
           </span>
         </div>
         <div className="arena-trees" />
+        <i className="arena-bat" aria-hidden="true" />
         <div className="lanes">
           {race.racers.map((runner, i) => {
             const p = runner.playerId === me.playerId ? local : runner,
@@ -1074,8 +1121,10 @@ function RaceScreen({
                 data-progress={progress.toFixed(3)}
               >
                 <span className="lane-number">0{i + 1}</span>
+                <i className="lane-obstacle obstacle-rock" aria-hidden="true" />
+                <i className="lane-obstacle obstacle-log" aria-hidden="true" />
                 <div
-                  className={`lane-runner ${p.status} ${now - p.stumbleAt < 300 || (p.playerId === me.playerId && wrong) ? "stumbled" : ""}`}
+                  className={`lane-runner ${p.status} ${now - p.stumbleAt < 300 || (p.playerId === me.playerId && wrong) ? "stumbled" : ""} ${p.status === "running" && [0.35, 0.65].some((marker) => Math.abs(progress - marker) < 0.025) ? "auto-jump" : ""} ${p.playerId === me.playerId && Date.now() - typed.wordAt < 240 ? "word-boost" : ""}`}
                   style={
                     {
                       left: `calc(45px + (100% - 112px) * ${progress})`,

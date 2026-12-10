@@ -101,11 +101,11 @@ export class GameRoom {
   private timer: ReturnType<typeof setInterval> | null = null;
   private joinTimeout: ReturnType<typeof setTimeout> | null = null;
   private lastSnapshot = 0;
+  private lastDirectoryTrack = 0;
   private disposed = false;
   private everConnected = false;
   private seenHost = false;
   private connectedIds = new Set<string>();
-  private lastRaceId = "";
   private bots: Player[] = [];
   private botClocks = new Map<
     string,
@@ -383,7 +383,6 @@ export class GameRoom {
         this.me = { ...this.me, ready: true };
         void this.channel?.track(this.me);
       }
-      if (snapshot.race) this.lastRaceId = snapshot.race.id;
       this.update({
         players: snapshot.players,
         language: snapshot.language,
@@ -471,7 +470,8 @@ export class GameRoom {
     ) {
       this.broadcastSnapshot(this.view.race ? "monster_state" : "room_state");
       this.lastSnapshot = now;
-      if (this.directory)
+      if (this.directory && now - this.lastDirectoryTrack >= 1500) {
+        this.lastDirectoryTrack = now;
         void this.directory.track({
           code: this.view.code,
           players: this.view.players.length,
@@ -479,6 +479,7 @@ export class GameRoom {
           language: this.view.language,
           createdAt: this.me.joinedAt,
         });
+      }
     }
   }
   setReady() {
@@ -511,13 +512,11 @@ export class GameRoom {
         pauseUntil: race.startAt + 500 + Math.random() * 1200,
       }),
     );
-    this.lastRaceId = race.id;
     this.update({ race });
     this.broadcastSnapshot("race_start");
   }
   rematch() {
     if (!this.isHost || this.view.race?.phase !== "results") return;
-    this.lastRaceId = this.view.race.id;
     this.update({
       race: null,
       quickStartAt: this.view.publicRoom ? Date.now() + 10000 : 0,

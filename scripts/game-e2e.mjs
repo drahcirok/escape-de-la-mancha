@@ -1,7 +1,10 @@
 import { chromium } from "playwright";
 import { mkdirSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
-const browser = await chromium.launch({ channel: "chrome", headless: true });
+const browser = await chromium.launch({
+  channel: process.env.BROWSER_CHANNEL === "chromium" ? undefined : "chrome",
+  headless: true,
+});
 const errors = [];
 const base = process.env.TEST_URL || "http://127.0.0.1:5173";
 mkdirSync("test-results", { recursive: true });
