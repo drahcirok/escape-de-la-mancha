@@ -12,6 +12,7 @@
     "test:bots": "node scripts/bots-e2e.mjs",
     "test:rooms": "node scripts/rooms-e2e.mjs",
     "test:solo": "node scripts/solo-e2e.mjs",
+    "test:lobby": "node scripts/lobby-authority-e2e.mjs",
     "format": "prettier --write src tests scripts *.json *.ts index.html"
   },
   "dependencies": {

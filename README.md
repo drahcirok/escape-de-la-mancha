@@ -48,6 +48,7 @@ npm run test:e2e
 node scripts/bots-e2e.mjs
 node scripts/rooms-e2e.mjs
 npm run test:solo
+npm run test:lobby
 ```
 
 Las pruebas de navegador usan Chrome cuando está instalado; también se puede configurar Chromium mediante `BROWSER_CHANNEL=chromium`. Ejecuta Vite antes de las pruebas. Para probar producción, define `TEST_URL=https://escape-de-la-mancha.vercel.app`.

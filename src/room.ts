@@ -1,5 +1,5 @@
 import type { RealtimeChannel } from "@supabase/supabase-js";
-import { supabase } from "./supabase";
+import { createRealtimeClient, supabase } from "./supabase";
 import {
   COLORS,
   BOT_LEVELS,
@@ -24,6 +24,7 @@ export type RoomView = {
   publicRoom: boolean;
   quickStartAt: number;
   botDifficulty: BotDifficulty;
+  admission: "pending" | "admitted" | "rejected";
 };
 type Envelope = { senderId: string; raceId?: string; [key: string]: unknown };
 type RoomSnapshot = {
@@ -42,6 +43,8 @@ type DirectoryEntry = {
   phase: string;
   language: Language;
   createdAt: number;
+  updatedAt: number;
+  quickStartAt: number;
 };
 
 export async function findQuickRoom(
@@ -81,7 +84,9 @@ export async function findQuickRoom(
           /^[A-Z0-9]{6}$/.test(p.code) &&
           p.language === language &&
           p.phase === "lobby" &&
-          p.players < 5,
+          p.players < 5 &&
+          p.updatedAt > Date.now() - 6000 &&
+          p.quickStartAt > Date.now() + 500,
       )
       .sort((a, b) => a.createdAt - b.createdAt)[0]?.code;
   } finally {
@@ -98,6 +103,7 @@ export function makeCode(): string {
 }
 export class GameRoom {
   me: Player;
+  private client = createRealtimeClient();
   private channel: RealtimeChannel | null = null;
   private listeners = new Set<() => void>();
   private view: RoomView;
@@ -116,6 +122,9 @@ export class GameRoom {
   >();
   private directory: RealtimeChannel | null = null;
   private practicePending: boolean;
+  private disposing: Promise<void> | null = null;
+  private lastHostRequest = 0;
+  private lastHostUpdate = Date.now();
 
   constructor(
     code: string,
@@ -149,6 +158,7 @@ export class GameRoom {
       publicRoom,
       quickStartAt: publicRoom && isHost ? Date.now() + 10000 : 0,
       botDifficulty,
+      admission: "pending",
     };
   }
   getSnapshot = (): RoomView => this.view;
@@ -167,12 +177,13 @@ export class GameRoom {
     return this.view.hostId === this.me.playerId;
   }
   async connect() {
-    if (!supabase)
+    if (this.disposed) return;
+    if (!this.client)
       return this.update({
         error: "Falta configurar Supabase.",
         connection: "disconnected",
       });
-    const channel = supabase.channel(`mancha:${this.view.code}`, {
+    const channel = this.client.channel(`mancha:${this.view.code}`, {
       config: {
         presence: { key: this.me.playerId },
         broadcast: { self: false, ack: false },
@@ -203,6 +214,7 @@ export class GameRoom {
           this.everConnected = true;
           this.update({ connection: "connected" });
           await channel.track(this.me);
+          if (this.disposed) return;
           this.send("player_joined", { player: this.me });
           if (this.isHost) this.broadcastSnapshot("room_state");
           else this.send("request_state", {});
@@ -223,13 +235,9 @@ export class GameRoom {
         }
       });
     this.joinTimeout = setTimeout(() => {
-      if (
-        !this.disposed &&
-        (!this.view.hostId ||
-          (!this.isHost &&
-            !this.view.players.some((p) => p.playerId === this.me.playerId)))
-      ) {
+      if (!this.disposed && this.view.admission === "pending") {
         this.update({
+          admission: "rejected",
           error:
             this.view.language === "es"
               ? "La sala no existe, está llena o la partida ya comenzó. Verifica el código."
@@ -240,7 +248,7 @@ export class GameRoom {
     this.timer = setInterval(() => this.tick(), 100);
   }
   private send(event: string, data: Record<string, unknown>) {
-    if (this.view.connection !== "connected") return;
+    if (this.disposed || this.view.connection !== "connected") return;
     void this.channel?.send({
       type: "broadcast",
       event,
@@ -248,6 +256,7 @@ export class GameRoom {
     });
   }
   private syncPresence() {
+    if (this.disposed) return;
     const raw = Object.values(this.channel?.presenceState<Player>() ?? {})
       .flat()
       .filter(
@@ -307,7 +316,12 @@ export class GameRoom {
           bot: Boolean(p.bot),
         };
       });
-      this.update({ players });
+      this.update({
+        players,
+        admission: players.some((p) => p.playerId === this.me.playerId)
+          ? "admitted"
+          : this.view.admission,
+      });
       this.broadcastSnapshot("room_state");
       humans
         .slice(5 - this.bots.length)
@@ -354,10 +368,20 @@ export class GameRoom {
       ) {
         this.acceptProgress(data as unknown as Progress);
       }
+      // Socket messages continue to arrive when browsers throttle background timers.
+      if (
+        (event === "request_state" ||
+          event === "request_start" ||
+          event === "player_ready" ||
+          event === "progress") &&
+        this.connectedIds.has(data.senderId)
+      )
+        this.tick();
     }
     if (data.senderId !== this.view.hostId) return;
     if (event === "join_rejected" && data.targetId === this.me.playerId) {
       this.update({
+        admission: "rejected",
         error:
           this.view.language === "es"
             ? "Esta sala está llena o la carrera ya comenzó."
@@ -375,11 +399,13 @@ export class GameRoom {
       const admitted = snapshot.players.some(
         (p) => p.playerId === this.me.playerId,
       );
+      this.lastHostUpdate = Date.now();
       if (
         snapshot.race &&
         !snapshot.race.racers.some((p) => p.playerId === this.me.playerId)
       ) {
         this.update({
+          admission: "rejected",
           error:
             this.view.language === "es"
               ? "La carrera ya comenzó. Espera la siguiente ronda."
@@ -412,6 +438,7 @@ export class GameRoom {
         publicRoom: snapshot.publicRoom,
         quickStartAt: snapshot.quickStartAt,
         botDifficulty: snapshot.botDifficulty || this.view.botDifficulty,
+        admission: admitted ? "admitted" : this.view.admission,
       });
     }
   }
@@ -451,13 +478,42 @@ export class GameRoom {
   }
   private tick() {
     if (
-      !this.isHost ||
       this.disposed ||
       this.view.hostLost ||
       this.view.connection !== "connected"
     )
       return;
     const now = Date.now();
+    if (!this.isHost) {
+      if (
+        this.view.admission === "admitted" &&
+        this.view.race?.phase !== "results" &&
+        now - this.lastHostUpdate > 10000
+      ) {
+        this.update({
+          hostLost: true,
+          error:
+            this.view.language === "es"
+              ? "El anfitrión no responde. Crea una nueva sala para continuar."
+              : "The host is not responding. Create a new room to continue.",
+        });
+        return;
+      }
+      // The foreground player asks the host to advance; authority stays with the host.
+      if (
+        this.view.admission === "admitted" &&
+        now - this.lastHostRequest >= 1000 &&
+        ((this.view.publicRoom &&
+          !this.view.race &&
+          now + this.view.timeOffset >= this.view.quickStartAt) ||
+          (this.view.race?.phase !== "results" &&
+            now - this.lastHostUpdate > 1500))
+      ) {
+        this.lastHostRequest = now;
+        this.send(this.view.race ? "request_state" : "request_start", {});
+      }
+      return;
+    }
     if (
       this.practicePending &&
       !this.view.race &&
@@ -509,6 +565,8 @@ export class GameRoom {
           phase: this.view.race ? this.view.race.phase : "lobby",
           language: this.view.language,
           createdAt: this.me.joinedAt,
+          updatedAt: now,
+          quickStartAt: this.view.quickStartAt,
         });
       }
     }
@@ -625,13 +683,17 @@ export class GameRoom {
     }
   }
   private connectDirectory() {
-    if (!supabase) return;
-    const channel = supabase.channel(`mancha:directory:${this.view.language}`, {
-      config: { presence: { key: this.me.playerId } },
-    });
+    if (!this.client) return;
+    const channel = this.client.channel(
+      `mancha:directory:${this.view.language}`,
+      {
+        config: { presence: { key: this.me.playerId } },
+      },
+    );
     channel.on("presence", { event: "sync" }, () => {});
     this.directory = channel;
     channel.subscribe((status) => {
+      if (this.disposed) return;
       if (status === "SUBSCRIBED")
         void channel.track({
           code: this.view.code,
@@ -639,21 +701,27 @@ export class GameRoom {
           phase: "lobby",
           language: this.view.language,
           createdAt: this.me.joinedAt,
+          updatedAt: Date.now(),
+          quickStartAt: this.view.quickStartAt,
         });
     });
   }
-  async dispose() {
+  dispose(): Promise<void> {
+    if (this.disposing) return this.disposing;
     this.disposed = true;
     if (this.timer) clearInterval(this.timer);
     if (this.joinTimeout) clearTimeout(this.joinTimeout);
     this.listeners.clear();
-    if (this.channel && supabase) {
-      await this.channel.untrack();
-      await supabase.removeChannel(this.channel);
-    }
-    if (this.directory && supabase) {
-      await this.directory.untrack();
-      await supabase.removeChannel(this.directory);
-    }
+    const client = this.client;
+    this.disposing = (async () => {
+      try {
+        if (client) await client.removeAllChannels();
+      } catch {
+        /* Closing a failed connection must not block the next room. */
+      } finally {
+        client?.realtime.disconnect();
+      }
+    })();
+    return this.disposing;
   }
 }

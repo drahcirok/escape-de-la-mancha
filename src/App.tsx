@@ -233,6 +233,7 @@ export default function App() {
     [room, setRoom] = useState<GameRoom | null>(null),
     [how, setHow] = useState(false);
   const [sound, setSound] = useState(false);
+  const pendingDisconnect = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
     if (!how) return;
     const close = (event: KeyboardEvent) => {
@@ -247,7 +248,7 @@ export default function App() {
   }, [language]);
   useEffect(
     () => () => {
-      if (room) void room.dispose();
+      if (room) pendingDisconnect.current = room.dispose();
     },
     [room],
   );
@@ -275,9 +276,12 @@ export default function App() {
     setRoom(next);
     window.scrollTo(0, 0);
     history.replaceState({}, "", `?room=${next.getSnapshot().code}`);
-    void next.connect();
+    const previous = room ? room.dispose() : pendingDisconnect.current;
+    pendingDisconnect.current = previous;
+    void previous.then(() => next.connect());
   }
   function leave() {
+    if (room) pendingDisconnect.current = room.dispose();
     setRoom(null);
     window.scrollTo(0, 0);
     history.replaceState({}, "", location.pathname);
@@ -360,7 +364,12 @@ export default function App() {
           onRecover={recover}
         />
       ) : (
-        <Home language={language} setLanguage={setLanguage} enter={enter} />
+        <Home
+          language={language}
+          setLanguage={setLanguage}
+          enter={enter}
+          beforeMatch={() => pendingDisconnect.current}
+        />
       )}
       <footer className="site-footer">
         <span>
@@ -418,9 +427,11 @@ function Home({
   language,
   setLanguage,
   enter,
+  beforeMatch,
 }: {
   language: Language;
   setLanguage: (l: Language) => void;
+  beforeMatch: () => Promise<void>;
   enter: (
     name: string,
     code?: string,
@@ -444,6 +455,7 @@ function Home({
     setMatching(true);
     setError("");
     try {
+      await beforeMatch();
       const code = await findQuickRoom(language);
       enter(name.trim(), code, true, false, difficulty);
     } catch (error) {
@@ -761,6 +773,38 @@ function RoomScreen({
         </section>
       </main>
     );
+  if (view.admission !== "admitted")
+    return (
+      <main className="center-page">
+        <section className="notice-card admission-card" aria-live="polite">
+          {view.admission === "pending" ? (
+            <LoaderCircle className="spinning" size={35} />
+          ) : (
+            <Users size={35} />
+          )}
+          <p className="eyebrow">
+            {t.room} {view.code}
+          </p>
+          <h1>
+            {view.admission === "pending"
+              ? language === "es"
+                ? "Confirmando tu entrada…"
+                : "Confirming your place…"
+              : language === "es"
+                ? "No pudiste entrar a esta sala."
+                : "You could not join this room."}
+          </h1>
+          {view.error && <p role="alert">{view.error}</p>}
+          <button className="button primary" onClick={onRecover}>
+            {language === "es" ? "Crear mi propia sala" : "Create my own room"}
+            <ArrowRight size={17} />
+          </button>
+          <button className="text-button" onClick={onLeave}>
+            {t.leave}
+          </button>
+        </section>
+      </main>
+    );
   return (
     <main className="room-page">
       <div className="room-topline">
@@ -775,7 +819,9 @@ function RoomScreen({
             : view.connection === "connecting"
               ? t.connecting
               : t.disconnected}
-          <span>{view.received} RX</span>
+          <span>
+            {room.me.nickname} · {room.isHost ? t.host : t.you}
+          </span>
         </div>
       </div>
       {view.error && (
@@ -894,7 +940,11 @@ function Lobby({
             ) : (
               <p className="waiting-host">
                 <LoaderCircle size={15} />
-                {t.waitHost}
+                {view.publicRoom && now >= view.quickStartAt
+                  ? language === "es"
+                    ? "Solicitando inicio de carrera…"
+                    : "Requesting race start…"
+                  : `${t.waitHost} ${view.players.find((p) => p.isHost)?.nickname || ""}`}
               </p>
             )}
           </div>
