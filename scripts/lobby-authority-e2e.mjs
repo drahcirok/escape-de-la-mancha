@@ -67,6 +67,25 @@ try {
     "public match starts when the host tab simulation timer is suspended",
     async () => {
       const context = await browser.newContext();
+      // Exercise real Supabase in an isolated directory, away from live players.
+      const directory = `mancha:directory:es:test-${crypto.randomUUID()}`;
+      await context.routeWebSocket("**/realtime/v1/websocket**", (ws) => {
+        const server = ws.connectToServer();
+        ws.onMessage((message) =>
+          server.send(
+            typeof message === "string"
+              ? message.replaceAll("mancha:directory:es", directory)
+              : message,
+          ),
+        );
+        server.onMessage((message) =>
+          ws.send(
+            typeof message === "string"
+              ? message.replaceAll(directory, "mancha:directory:es")
+              : message,
+          ),
+        );
+      });
       try {
         const host = await context.newPage(),
           guest = await context.newPage();
@@ -162,6 +181,12 @@ try {
               .filter({ hasText: "TÚ" })
               .count(),
             1,
+          );
+          // Presence join/leave diffs from two sockets may arrive in either order.
+          await host.waitForFunction(
+            () => document.querySelectorAll(".player-identity").length === 2,
+            null,
+            { timeout: 8000 },
           );
           assert.equal(await host.locator(".player-identity").count(), 2);
           assert.equal(
