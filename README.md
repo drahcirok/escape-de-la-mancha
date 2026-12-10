@@ -5,6 +5,8 @@ Juego de mecanografía multijugador: escribe una microhistoria de terror antes d
 - **Jugar:** https://escape-de-la-mancha.vercel.app
 - **Código público:** https://github.com/drahcirok/escape-de-la-mancha
 
+![Carrera real con dos jugadores y estela de racha](docs/gameplay.png)
+
 ## Demo en un minuto
 
 1. Abre el juego en dos navegadores o pestañas.
@@ -73,7 +75,8 @@ El servidor Supabase transmite los mensajes; la simulación del MVP vive en el n
 - WPM: `(caracteres correctos / 5) / minutos transcurridos`.
 - Precisión: `caracteres correctos / teclas pulsadas`.
 - Escapados ordenados por llegada; capturados por progreso alcanzado.
-- Los bots simulan 35–85 WPM, pausas y errores; están identificados como BOT.
+- Bots con tres niveles: Tranquilo (35–65 WPM), Rápido (65–100 WPM, predeterminado) y Pesadilla (95–135 WPM). Los niveles altos tienen menos errores y pausas más breves. Están identificados como BOT.
+- Una racha de diez letras correctas enciende una estela del color del corredor; aumenta con la racha y se apaga al cometer un error. Se comparte por Realtime.
 
 ## Despliegue
 

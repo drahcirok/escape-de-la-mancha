@@ -593,3 +593,148 @@
 .lobby-roster .card-header {
   margin-bottom: 18px;
 }
+.bot-level-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 10px 0;
+  font-size: 9px;
+  color: #aec4d6;
+}
+.bot-level-row select {
+  background: #0e1723;
+  color: #d9e7ee;
+  border: 1px solid #38556c;
+  border-radius: 3px;
+  padding: 6px 8px;
+  font-size: 9px;
+  max-width: 215px;
+}
+.bot-difficulty {
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.streak-trail {
+  position: absolute;
+  right: 17px;
+  top: 21px;
+  width: var(--trail-length, 60px);
+  height: 13px;
+  opacity: 0;
+  pointer-events: none;
+  z-index: -1;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--runner-color), transparent 40%),
+    var(--runner-color)
+  );
+  clip-path: polygon(
+    0 40%,
+    24% 23%,
+    45% 28%,
+    62% 0,
+    100% 13%,
+    100% 90%,
+    76% 75%,
+    52% 100%,
+    22% 65%
+  );
+  filter: drop-shadow(0 0 5px var(--runner-color));
+  transition:
+    width 0.18s ease-out,
+    opacity 0.12s;
+}
+.streak-trail.active {
+  opacity: 0.85;
+  animation: streak-flicker 0.13s steps(2) infinite;
+}
+.streak-trail:before {
+  content: "";
+  position: absolute;
+  inset: 4px 0 4px 15%;
+  background: linear-gradient(90deg, transparent, #efffda);
+  opacity: 0.7;
+}
+.streak-trail i {
+  position: absolute;
+  left: 5%;
+  top: 1px;
+  width: 4px;
+  height: 3px;
+  background: var(--runner-color);
+  box-shadow:
+    -13px 6px var(--runner-color),
+    -26px 1px var(--runner-color);
+  animation: trail-sparks 0.35s linear infinite;
+}
+.streak-trail i:nth-child(2) {
+  top: 11px;
+  animation-delay: -0.1s;
+}
+.streak-trail i:nth-child(3) {
+  left: 30%;
+  top: 4px;
+  animation-delay: -0.2s;
+}
+.streak-counter {
+  color: var(--lime);
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  font: 9px monospace;
+  white-space: nowrap;
+  padding: 4px 7px;
+  border: 1px solid #b9f47733;
+  background: #b9f47708;
+  border-radius: 3px;
+}
+.streak-counter svg {
+  filter: drop-shadow(0 0 3px #b9f477);
+}
+@keyframes streak-flicker {
+  50% {
+    opacity: 0.65;
+    translate: -2px 1px;
+  }
+}
+@keyframes trail-sparks {
+  to {
+    translate: -22px 0;
+    opacity: 0;
+  }
+}
+@media (max-width: 760px) {
+  .streak-counter {
+    font-size: 6px;
+    padding: 3px 4px;
+    gap: 3px;
+  }
+  .streak-counter svg {
+    width: 9px;
+    height: 9px;
+  }
+  .typing-topline > span:first-child {
+    max-width: 56%;
+    font-size: 6px;
+  }
+  .bot-level-row select {
+    max-width: 205px;
+  }
+  .streak-trail {
+    top: 18px;
+  }
+}
+@media (min-width: 761px) and (max-height: 850px) {
+  .streak-trail {
+    top: 16px;
+    height: 10px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .streak-trail.active,
+  .streak-trail i {
+    animation: none;
+  }
+}

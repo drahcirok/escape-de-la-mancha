@@ -2,12 +2,13 @@ import type { RealtimeChannel } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
 import {
   COLORS,
+  BOT_LEVELS,
   applyProgress,
   createRace,
   tickRace,
   typingText,
 } from "./game";
-import type { Language, Player, Progress, Race } from "./game";
+import type { BotDifficulty, Language, Player, Progress, Race } from "./game";
 
 export type RoomView = {
   code: string;
@@ -22,6 +23,7 @@ export type RoomView = {
   timeOffset: number;
   publicRoom: boolean;
   quickStartAt: number;
+  botDifficulty: BotDifficulty;
 };
 type Envelope = { senderId: string; raceId?: string; [key: string]: unknown };
 type RoomSnapshot = {
@@ -32,6 +34,7 @@ type RoomSnapshot = {
   time: number;
   publicRoom: boolean;
   quickStartAt: number;
+  botDifficulty: BotDifficulty;
 };
 type DirectoryEntry = {
   code: string;
@@ -121,6 +124,7 @@ export class GameRoom {
     isHost: boolean,
     publicRoom = false,
     practice = false,
+    botDifficulty: BotDifficulty = "fast",
   ) {
     this.practicePending = practice;
     this.me = {
@@ -144,6 +148,7 @@ export class GameRoom {
       timeOffset: 0,
       publicRoom,
       quickStartAt: publicRoom && isHost ? Date.now() + 10000 : 0,
+      botDifficulty,
     };
   }
   getSnapshot = (): RoomView => this.view;
@@ -320,6 +325,7 @@ export class GameRoom {
       time: Date.now(),
       publicRoom: this.view.publicRoom,
       quickStartAt: this.view.quickStartAt,
+      botDifficulty: this.view.botDifficulty,
     };
   }
   private broadcastSnapshot(event = "monster_state") {
@@ -405,6 +411,7 @@ export class GameRoom {
         error: admitted ? "" : this.view.error,
         publicRoom: snapshot.publicRoom,
         quickStartAt: snapshot.quickStartAt,
+        botDifficulty: snapshot.botDifficulty || this.view.botDifficulty,
       });
     }
   }
@@ -425,7 +432,7 @@ export class GameRoom {
       });
     if (next.phase === "results") this.broadcastSnapshot("race_finished");
   }
-  progress(chars: number, keystrokes: number) {
+  progress(chars: number, keystrokes: number, streak = 0) {
     if (
       !this.view.race ||
       this.view.hostLost ||
@@ -437,6 +444,7 @@ export class GameRoom {
       raceId: this.view.race.id,
       chars,
       keystrokes,
+      streak,
     };
     if (this.isHost) this.acceptProgress(progress);
     this.send("progress", progress);
@@ -526,13 +534,16 @@ export class GameRoom {
     )
       return;
     const race = createRace(this.view.players, this.view.language, Date.now());
+    const level = BOT_LEVELS[this.view.botDifficulty];
     this.botClocks.clear();
-    this.bots.forEach((p) =>
+    this.bots.forEach((p, index) =>
       this.botClocks.set(p.playerId, {
-        wpm: 35 + Math.random() * 50,
+        wpm:
+          level.min +
+          (level.max - level.min) * (index === 0 ? 0.95 : Math.random()),
         fraction: 0,
         last: race.startAt,
-        pauseUntil: race.startAt + 500 + Math.random() * 1200,
+        pauseUntil: race.startAt + 250 + Math.random() * 500,
       }),
     );
     this.update({ race });
@@ -545,6 +556,11 @@ export class GameRoom {
       quickStartAt: this.view.publicRoom ? Date.now() + 10000 : 0,
     });
     this.broadcastSnapshot("rematch");
+  }
+  setBotDifficulty(botDifficulty: BotDifficulty) {
+    if (!this.isHost || this.view.race || !BOT_LEVELS[botDifficulty]) return;
+    this.update({ botDifficulty });
+    this.broadcastSnapshot("room_state");
   }
   addBot() {
     if (!this.isHost || this.view.race || this.view.players.length >= 5) return;
@@ -573,6 +589,7 @@ export class GameRoom {
   private tickBots(now: number) {
     if (!this.view.race || now < this.view.race.startAt) return;
     const race = this.view.race;
+    const level = BOT_LEVELS[this.view.botDifficulty];
     for (const bot of race.racers.filter(
       (p) => p.bot && p.status === "running",
     )) {
@@ -585,8 +602,8 @@ export class GameRoom {
       const chars = Math.floor(clock.fraction);
       if (!chars) continue;
       clock.fraction -= chars;
-      if (Math.random() < 0.05) {
-        clock.pauseUntil = now + 200 + Math.random() * 650;
+      if (Math.random() < level.error) {
+        clock.pauseUntil = now + level.pause * (0.5 + Math.random());
         this.acceptProgress({
           playerId: bot.playerId,
           raceId: race.id,

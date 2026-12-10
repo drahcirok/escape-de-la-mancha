@@ -13,6 +13,7 @@ try {
   });
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(base);
+  await page.getByLabel("Nivel de bots").selectOption("nightmare");
   assert.ok(
     (await page.getByLabel("Tu nombre").inputValue()).length > 0,
     "new visitor gets a suggested nickname",
@@ -43,6 +44,21 @@ try {
     path: "test-results/solo-practice.png",
     fullPage: true,
   });
+  await page
+    .getByRole("heading", { name: "CLASIFICACIÓN FINAL" })
+    .waitFor({ timeout: 30000 });
+  const fastestWpm = Number(
+    await page
+      .locator(".rank-row")
+      .first()
+      .locator(".rank-wpm strong")
+      .innerText(),
+  );
+  assert.ok(
+    fastestWpm >= 90,
+    `nightmare bot must be competitive: observed ${fastestWpm} WPM`,
+  );
+  console.log(`PASS nightmare bot: ${fastestWpm} WPM in a complete race`);
   assert.deepEqual(errors, []);
   const report = {
     ok: true,
@@ -52,6 +68,7 @@ try {
     visibleStory720: true,
     uppercaseTyping: true,
     botProgress: true,
+    nightmareSpeed: fastestWpm,
     errors,
     testedAt: new Date().toISOString(),
   };

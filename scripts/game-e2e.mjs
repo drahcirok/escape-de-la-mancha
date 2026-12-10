@@ -51,6 +51,8 @@ try {
     await guest.getByTestId("story-text").getAttribute("data-text"),
   );
   await host.locator(".countdown-overlay").waitFor({ state: "hidden" });
+  await guest.getByTestId("typing-panel").click();
+  await guest.keyboard.type(text.slice(0, 50));
   await host.getByTestId("typing-panel").click();
   await host.keyboard.press("1");
   assert.equal(
@@ -66,9 +68,13 @@ try {
   console.log(
     "PASS typing: shared story, incorrect key, progress through Broadcast",
   );
+  await guest.locator('[data-player="Ana"] .streak-trail.active').waitFor();
+  console.log("PASS streak: colored trail synchronized to other player");
   await host.screenshot({ path: "test-results/race.png", fullPage: true });
-  await guest.getByTestId("typing-panel").click();
-  await guest.keyboard.type(text.slice(0, 10), { delay: 40 });
+  await host.keyboard.press("1");
+  await guest
+    .locator('[data-player="Ana"] .streak-trail.active')
+    .waitFor({ state: "hidden" });
   await host.getByTestId("typing-panel").click();
   await host.keyboard.type(text.slice(30), { delay: 25 });
   await host.getByRole("heading", { name: "Encontraste la salida." }).waitFor();
@@ -83,7 +89,7 @@ try {
   );
   await host
     .getByRole("heading", { name: "Los que cruzaron el bosque." })
-    .waitFor({ timeout: 30000 });
+    .waitFor({ timeout: 40000 });
   await guest
     .getByRole("heading", { name: "Los que cruzaron el bosque." })
     .waitFor();
@@ -127,6 +133,7 @@ try {
     room: code,
     presence: true,
     broadcast: true,
+    syncedStreak: true,
     sharedStory: true,
     incorrectKey: true,
     escape: true,

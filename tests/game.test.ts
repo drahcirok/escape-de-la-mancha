@@ -20,6 +20,28 @@ const players: Player[] = [0, 1, 2].map((i) => ({
   isHost: i === 0,
   ready: true,
 }));
+test("correct streak grows and resets on a wrong key without losing progress", () => {
+  let race = createRace(players, "es", 0);
+  race = applyProgress(
+    race,
+    { playerId: "p0", raceId: race.id, chars: 15, keystrokes: 15, streak: 15 },
+    5000,
+  );
+  assert.equal(race.racers[0].streak, 15);
+  race = applyProgress(
+    race,
+    { playerId: "p0", raceId: race.id, chars: 15, keystrokes: 16, streak: 0 },
+    5200,
+  );
+  assert.equal(race.racers[0].streak, 0);
+  assert.equal(race.racers[0].chars, 15);
+  race = applyProgress(
+    race,
+    { playerId: "p0", raceId: race.id, chars: 25, keystrokes: 26 },
+    6000,
+  );
+  assert.equal(race.racers[0].streak, 10);
+});
 test("typing ignores case, accents, punctuation and repeated spaces", () => {
   assert.equal(typingText("¡Árbol, NIÑO!  Corre."), "arbol nino corre");
 });

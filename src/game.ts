@@ -1,4 +1,10 @@
 export type Language = "es" | "en";
+export type BotDifficulty = "calm" | "fast" | "nightmare";
+export const BOT_LEVELS = {
+  calm: { min: 35, max: 65, error: 0.05, pause: 420 },
+  fast: { min: 65, max: 100, error: 0.025, pause: 200 },
+  nightmare: { min: 95, max: 135, error: 0.01, pause: 100 },
+} as const;
 export type Player = {
   playerId: string;
   nickname: string;
@@ -15,6 +21,7 @@ export type Racer = Player & {
   finishedAt: number | null;
   escapeOrder: number | null;
   stumbleAt: number;
+  streak: number;
 };
 export type Race = {
   id: string;
@@ -35,6 +42,7 @@ export type Progress = {
   raceId: string;
   chars: number;
   keystrokes: number;
+  streak?: number;
 };
 
 export const COLORS = ["#b9f477", "#74d9f5", "#c39aff", "#ffb56a", "#f98baa"];
@@ -106,6 +114,7 @@ export function createRace(
       finishedAt: null,
       escapeOrder: null,
       stumbleAt: 0,
+      streak: 0,
     })),
     monster: 0,
     fury: 0,
@@ -142,6 +151,14 @@ export function applyProgress(
     ...racer,
     chars: progress.chars,
     keystrokes: progress.keystrokes,
+    streak:
+      Number.isInteger(progress.streak) &&
+      progress.streak! >= 0 &&
+      progress.streak! <= progress.chars
+        ? progress.streak!
+        : progress.keystrokes - progress.chars > racer.keystrokes - racer.chars
+          ? 0
+          : (racer.streak || 0) + progress.chars - racer.chars,
     status: escaped ? ("escaped" as const) : ("running" as const),
     finishedAt: escaped ? Math.max(1, now - race.startAt) : null,
     escapeOrder: escaped

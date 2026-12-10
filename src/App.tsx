@@ -34,7 +34,7 @@ import {
   typingText,
   wpm,
 } from "./game";
-import type { Language, Race } from "./game";
+import type { BotDifficulty, Language, Race } from "./game";
 import { findQuickRoom, GameRoom, makeCode } from "./room";
 import type { RoomView } from "./room";
 
@@ -256,6 +256,7 @@ export default function App() {
     code?: string,
     publicRoom = false,
     practice = false,
+    difficulty: BotDifficulty = "fast",
   ) {
     try {
       localStorage.setItem("mancha:nickname", name);
@@ -269,6 +270,7 @@ export default function App() {
       !code,
       publicRoom,
       practice,
+      difficulty,
     );
     setRoom(next);
     window.scrollTo(0, 0);
@@ -424,6 +426,7 @@ function Home({
     code?: string,
     publicRoom?: boolean,
     practice?: boolean,
+    difficulty?: BotDifficulty,
   ) => void;
 }) {
   const t = STRINGS[language],
@@ -434,14 +437,15 @@ function Home({
     ),
     [code, setCode] = useState(query.get("room")?.slice(0, 6) || ""),
     [error, setError] = useState(""),
-    [matching, setMatching] = useState(false);
+    [matching, setMatching] = useState(false),
+    [difficulty, setDifficulty] = useState<BotDifficulty>("fast");
   async function quickPlay() {
     if (!name.trim() || matching) return;
     setMatching(true);
     setError("");
     try {
       const code = await findQuickRoom(language);
-      enter(name.trim(), code, true);
+      enter(name.trim(), code, true, false, difficulty);
     } catch (error) {
       setError(error instanceof Error ? error.message : t.retry);
       setMatching(false);
@@ -451,7 +455,13 @@ function Home({
     if (!name.trim()) return;
     if (mode === "join" && !/^[A-Z0-9]{6}$/.test(code))
       return setError(t.codeError);
-    enter(name.trim(), mode === "join" ? code : undefined);
+    enter(
+      name.trim(),
+      mode === "join" ? code : undefined,
+      false,
+      false,
+      difficulty,
+    );
   }
   return (
     <main className="home-page">
@@ -547,11 +557,41 @@ function Home({
                   ? "¿No hay nadie? Completamos la sala con bots en 10s."
                   : "Nobody online? Bots fill empty slots in 10s."}
               </p>
+              <div className="bot-level-row">
+                <label htmlFor="bot-level">
+                  {language === "es" ? "Nivel de bots" : "Bot difficulty"}
+                </label>
+                <select
+                  id="bot-level"
+                  value={difficulty}
+                  onChange={(e) =>
+                    setDifficulty(e.target.value as BotDifficulty)
+                  }
+                >
+                  <option value="calm">
+                    {language === "es"
+                      ? "Tranquilo · 35–65 WPM"
+                      : "Calm · 35–65 WPM"}
+                  </option>
+                  <option value="fast">
+                    {language === "es"
+                      ? "Rápido · 65–100 WPM"
+                      : "Fast · 65–100 WPM"}
+                  </option>
+                  <option value="nightmare">
+                    {language === "es"
+                      ? "Pesadilla · 95–135 WPM"
+                      : "Nightmare · 95–135 WPM"}
+                  </option>
+                </select>
+              </div>
               <button
                 className="button solo-button"
                 type="button"
                 disabled={!configured || !name.trim() || matching}
-                onClick={() => enter(name.trim(), undefined, false, true)}
+                onClick={() =>
+                  enter(name.trim(), undefined, false, true, difficulty)
+                }
               >
                 <Users size={15} />
                 {language === "es" ? "Jugar con bots" : "Play with bots"}
@@ -969,6 +1009,41 @@ function Lobby({
                 </strong>
               )}
             </div>
+            <div className="story-language bot-difficulty">
+              <Users size={15} />
+              <span>
+                {language === "es" ? "Nivel de bots" : "Bot difficulty"}
+              </span>
+              {room.isHost ? (
+                <select
+                  aria-label={
+                    language === "es" ? "Nivel de bots" : "Bot difficulty"
+                  }
+                  value={view.botDifficulty || "fast"}
+                  onChange={(e) =>
+                    room.setBotDifficulty(e.target.value as BotDifficulty)
+                  }
+                >
+                  <option value="calm">
+                    {language === "es" ? "Tranquilo" : "Calm"}
+                  </option>
+                  <option value="fast">
+                    {language === "es" ? "Rápido" : "Fast"}
+                  </option>
+                  <option value="nightmare">
+                    {language === "es" ? "Pesadilla" : "Nightmare"}
+                  </option>
+                </select>
+              ) : (
+                <strong>
+                  {view.botDifficulty === "nightmare"
+                    ? "95–135 WPM"
+                    : view.botDifficulty === "calm"
+                      ? "35–65 WPM"
+                      : "65–100 WPM"}
+                </strong>
+              )}
+            </div>
           </section>
         </aside>
       </div>
@@ -976,7 +1051,13 @@ function Lobby({
   );
 }
 function useTyping(room: GameRoom, race: Race, view: RoomView) {
-  const data = useRef({ chars: 0, keystrokes: 0, wrongAt: 0, wordAt: 0 }),
+  const data = useRef({
+      chars: 0,
+      keystrokes: 0,
+      wrongAt: 0,
+      wordAt: 0,
+      streak: 0,
+    }),
     [typed, setTyped] = useState(data.current),
     [focused, setFocused] = useState(document.hasFocus()),
     mobile = useRef<HTMLInputElement>(null),
@@ -1001,11 +1082,16 @@ function useTyping(room: GameRoom, race: Race, view: RoomView) {
         keystrokes: data.current.keystrokes + 1,
         wrongAt: ok ? data.current.wrongAt : Date.now(),
         wordAt: ok && key === " " ? Date.now() : data.current.wordAt,
+        streak: ok ? data.current.streak + 1 : 0,
       };
       playSound(ok ? "key" : "error");
       setTyped(data.current);
       if (data.current.chars === target.length)
-        room.progress(data.current.chars, data.current.keystrokes);
+        room.progress(
+          data.current.chars,
+          data.current.keystrokes,
+          data.current.streak,
+        );
     }
     function key(e: KeyboardEvent) {
       if (document.querySelector('[role="dialog"]')) return;
@@ -1044,7 +1130,11 @@ function useTyping(room: GameRoom, race: Race, view: RoomView) {
     const timer = setInterval(() => {
       const next = `${data.current.chars}:${data.current.keystrokes}`;
       if (next !== previous) {
-        room.progress(data.current.chars, data.current.keystrokes);
+        room.progress(
+          data.current.chars,
+          data.current.keystrokes,
+          data.current.streak,
+        );
         previous = next;
       }
     }, 120);
@@ -1088,6 +1178,7 @@ function RaceScreen({
       ...me,
       chars: Math.max(me.chars, typed.chars),
       keystrokes: Math.max(me.keystrokes, typed.keystrokes),
+      streak: typed.streak,
     },
     rage = race.warningUntil > now && race.fury > 0,
     wrong = Date.now() - typed.wrongAt < 280;
@@ -1177,6 +1268,19 @@ function RaceScreen({
                     }
                     caught={p.status === "caught"}
                   />
+                  <span
+                    className={`streak-trail ${p.status === "running" && (p.streak || 0) >= 10 ? "active" : ""}`}
+                    style={
+                      {
+                        "--trail-length": `${Math.min(140, 25 + (p.streak || 0) * 1.8)}px`,
+                      } as CSSProperties
+                    }
+                    aria-hidden="true"
+                  >
+                    <i />
+                    <i />
+                    <i />
+                  </span>
                   <span className="runner-percent">
                     {p.status === "escaped" ? (
                       <FlagIcon />
@@ -1247,6 +1351,12 @@ function RaceScreen({
             <Keyboard size={16} />
             {t.type}
           </span>
+          {typed.streak >= 5 && (
+            <span className="streak-counter">
+              <Zap size={12} />
+              {typed.streak} {language === "es" ? "RACHA" : "STREAK"}
+            </span>
+          )}
           <span className="typing-counter">
             {Math.min(typed.chars, total)}
             <span> / {total}</span>
