@@ -112,6 +112,7 @@ export class GameRoom {
     { wpm: number; fraction: number; last: number; pauseUntil: number }
   >();
   private directory: RealtimeChannel | null = null;
+  private practicePending: boolean;
 
   constructor(
     code: string,
@@ -119,12 +120,14 @@ export class GameRoom {
     language: Language,
     isHost: boolean,
     publicRoom = false,
+    practice = false,
   ) {
+    this.practicePending = practice;
     this.me = {
       playerId: crypto.randomUUID(),
       nickname: nickname.trim().slice(0, 18),
       color: COLORS[0],
-      ready: publicRoom,
+      ready: publicRoom || practice,
       joinedAt: Date.now(),
       isHost,
     };
@@ -379,8 +382,19 @@ export class GameRoom {
         return;
       }
       if (admitted && this.joinTimeout) clearTimeout(this.joinTimeout);
-      if (snapshot.publicRoom && !this.me.ready) {
-        this.me = { ...this.me, ready: true };
+      const self = snapshot.players.find(
+        (p) => p.playerId === this.me.playerId,
+      );
+      if (
+        self &&
+        (self.color !== this.me.color ||
+          (snapshot.publicRoom && !this.me.ready))
+      ) {
+        this.me = {
+          ...this.me,
+          color: self.color,
+          ready: snapshot.publicRoom || this.me.ready,
+        };
         void this.channel?.track(this.me);
       }
       this.update({
@@ -436,6 +450,15 @@ export class GameRoom {
     )
       return;
     const now = Date.now();
+    if (
+      this.practicePending &&
+      !this.view.race &&
+      this.view.players.some((p) => p.playerId === this.me.playerId)
+    ) {
+      this.practicePending = false;
+      while (this.view.players.length < 5) this.addBot();
+      this.start();
+    }
     if (
       this.view.publicRoom &&
       !this.view.race &&

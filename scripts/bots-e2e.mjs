@@ -98,6 +98,30 @@ try {
   console.log(
     "PASS private bots: explicit add/remove, full round resolves bot and human results",
   );
+  await solo
+    .locator(".room-topline")
+    .getByRole("button", { name: "Salir de la sala", exact: true })
+    .click();
+  await solo.setViewportSize({ width: 1280, height: 720 });
+  await solo
+    .getByRole("button", { name: "Jugar con bots", exact: false })
+    .click();
+  await solo.getByTestId("arena").waitFor();
+  assert.equal(await solo.locator(".lane").count(), 5);
+  assert.equal(await solo.locator(".lane .bot-tag").count(), 4);
+  await solo.getByTestId("story-text").waitFor();
+  await solo.screenshot({
+    path: "test-results/solo-practice.png",
+    fullPage: true,
+  });
+  const box = await solo.getByTestId("story-text").boundingBox();
+  assert.ok(
+    box.y + box.height <= 720,
+    "typing story must be visible on a short desktop viewport",
+  );
+  console.log(
+    "PASS instant solo practice: one click starts 4 bots, story visible at 720px",
+  );
   assert.deepEqual(errors, []);
   const report = {
     ok: true,

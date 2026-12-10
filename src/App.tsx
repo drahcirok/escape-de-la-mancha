@@ -251,7 +251,12 @@ export default function App() {
     },
     [room],
   );
-  function enter(name: string, code?: string, publicRoom = false) {
+  function enter(
+    name: string,
+    code?: string,
+    publicRoom = false,
+    practice = false,
+  ) {
     try {
       localStorage.setItem("mancha:nickname", name);
     } catch {
@@ -263,13 +268,16 @@ export default function App() {
       language,
       !code,
       publicRoom,
+      practice,
     );
     setRoom(next);
+    window.scrollTo(0, 0);
     history.replaceState({}, "", `?room=${next.getSnapshot().code}`);
     void next.connect();
   }
   function leave() {
     setRoom(null);
+    window.scrollTo(0, 0);
     history.replaceState({}, "", location.pathname);
   }
   function recover() {
@@ -411,7 +419,12 @@ function Home({
 }: {
   language: Language;
   setLanguage: (l: Language) => void;
-  enter: (name: string, code?: string, publicRoom?: boolean) => void;
+  enter: (
+    name: string,
+    code?: string,
+    publicRoom?: boolean,
+    practice?: boolean,
+  ) => void;
 }) {
   const t = STRINGS[language],
     query = new URLSearchParams(location.search);
@@ -528,6 +541,23 @@ function Home({
                 : t.quick}
               <ArrowRight size={17} className="quick-arrow" />
             </button>
+            <div className="quick-options">
+              <p>
+                {language === "es"
+                  ? "¿No hay nadie? Completamos la sala con bots en 10s."
+                  : "Nobody online? Bots fill empty slots in 10s."}
+              </p>
+              <button
+                className="button solo-button"
+                type="button"
+                disabled={!configured || !name.trim() || matching}
+                onClick={() => enter(name.trim(), undefined, false, true)}
+              >
+                <Users size={15} />
+                {language === "es" ? "Jugar con bots" : "Play with bots"}
+                <span>1 vs 4 BOTS</span>
+              </button>
+            </div>
             <div className="or-divider">
               <span />
               {t.friends}
@@ -788,7 +818,57 @@ function Lobby({
               <span className="count-badge">{view.players.length}/5</span>
             </h2>
             <span className="eyebrow">PRESENCE / LIVE</span>
+            {room.isHost && (
+              <button
+                className="button secondary add-bot"
+                disabled={
+                  view.players.length >= 5 || view.connection !== "connected"
+                }
+                onClick={() => room.addBot()}
+              >
+                <Users size={14} />
+                {language === "es" ? "+ Añadir bot" : "+ Add bot"}
+              </button>
+            )}
           </div>
+          <div className="lobby-actions">
+            <button
+              className={`button ${me?.ready ? "ready-selected" : "secondary"}`}
+              onClick={() => room.setReady()}
+              disabled={
+                !me || view.connection !== "connected" || view.publicRoom
+              }
+            >
+              {me?.ready ? <CheckCheck size={18} /> : <Check size={18} />}{" "}
+              {me?.ready ? t.ready : t.readyButton}
+            </button>
+            {room.isHost ? (
+              <button
+                className="button primary"
+                onClick={() => room.start()}
+                disabled={!canStart}
+              >
+                {t.start}
+                <ArrowRight size={18} />
+              </button>
+            ) : (
+              <p className="waiting-host">
+                <LoaderCircle size={15} />
+                {t.waitHost}
+              </p>
+            )}
+          </div>
+          <p className="lobby-helper">
+            {view.publicRoom
+              ? language === "es"
+                ? `Partida pública · Comienza en ${Math.max(0, Math.ceil((view.quickStartAt - now) / 1000))}s · Completaremos los espacios con bots.`
+                : `Public match · Starts in ${Math.max(0, Math.ceil((view.quickStartAt - now) / 1000))}s · Bots fill empty slots.`
+              : view.players.length < 2
+                ? t.needPlayers
+                : !canStart
+                  ? t.needReady
+                  : t.oneStory}
+          </p>
           <div className="players-list">
             {Array.from({ length: 5 }, (_, i) => {
               const p = view.players[i];
@@ -843,54 +923,6 @@ function Lobby({
               );
             })}
           </div>
-          {room.isHost && !view.publicRoom && (
-            <button
-              className="text-button add-bot"
-              disabled={view.players.length >= 5}
-              onClick={() => room.addBot()}
-            >
-              <Users size={14} />
-              {language === "es" ? "+ Añadir bot" : "+ Add bot"}
-            </button>
-          )}
-          <div className="lobby-actions">
-            <button
-              className={`button ${me?.ready ? "ready-selected" : "secondary"}`}
-              onClick={() => room.setReady()}
-              disabled={
-                !me || view.connection !== "connected" || view.publicRoom
-              }
-            >
-              {me?.ready ? <CheckCheck size={18} /> : <Check size={18} />}{" "}
-              {me?.ready ? t.ready : t.readyButton}
-            </button>
-            {room.isHost ? (
-              <button
-                className="button primary"
-                onClick={() => room.start()}
-                disabled={!canStart}
-              >
-                {t.start}
-                <ArrowRight size={18} />
-              </button>
-            ) : (
-              <p className="waiting-host">
-                <LoaderCircle size={15} />
-                {t.waitHost}
-              </p>
-            )}
-          </div>
-          <p className="lobby-helper">
-            {view.publicRoom
-              ? language === "es"
-                ? `Partida pública · Comienza en ${Math.max(0, Math.ceil((view.quickStartAt - now) / 1000))}s · Completaremos los espacios con bots.`
-                : `Public match · Starts in ${Math.max(0, Math.ceil((view.quickStartAt - now) / 1000))}s · Bots fill empty slots.`
-              : view.players.length < 2
-                ? t.needPlayers
-                : !canStart
-                  ? t.needReady
-                  : t.oneStory}
-          </p>
         </section>
         <aside>
           <section className="invite-card card">

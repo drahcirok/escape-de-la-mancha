@@ -14,7 +14,7 @@ Juego de mecanografía multijugador: escribe una microhistoria de terror antes d
 5. Escribe con el teclado: cada letra correcta avanza y se comparte mediante **Broadcast**. Ignora mayúsculas, tildes y puntuación. Tras un error, pulsa la tecla correcta; no necesitas Backspace.
 6. El primero que termina escapa. La ronda sigue, La Mancha acelera y el ranking aparece cuando todos escapan o son capturados.
 
-Para demostrarlo sin otro humano, usa **Partida rápida**: busca una sala pública del mismo idioma y, tras diez segundos, completa los espacios con bots. En salas privadas, únicamente el anfitrión puede añadir o quitar bots.
+Para probar inmediatamente sin otro humano, pulsa **Jugar con bots**: crea una ronda contra cuatro bots y comienza la cuenta regresiva. **Partida rápida** busca una sala pública del mismo idioma y, tras diez segundos, completa los espacios con bots. En salas privadas, únicamente el anfitrión puede añadir o quitar bots.
 
 ## Desarrollo local
 
@@ -45,6 +45,7 @@ npx playwright install chromium
 npm run test:e2e
 node scripts/bots-e2e.mjs
 node scripts/rooms-e2e.mjs
+npm run test:solo
 ```
 
 Las pruebas de navegador usan Chrome cuando está instalado; también se puede configurar Chromium mediante `BROWSER_CHANNEL=chromium`. Ejecuta Vite antes de las pruebas. Para probar producción, define `TEST_URL=https://escape-de-la-mancha.vercel.app`.
