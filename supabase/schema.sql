@@ -1,0 +1,6 @@
+-- Escape de La Mancha: MVP sin tablas ni persistencia.
+-- Presence y Broadcast utilizan canales públicos de Supabase Realtime.
+-- El directorio de salas públicas también utiliza Presence.
+-- No se requieren migraciones, publicación postgres_changes ni políticas
+-- RLS de tablas porque esta versión no lee ni escribe datos en Postgres.
+-- Nunca debe utilizarse una clave service_role en el navegador.
